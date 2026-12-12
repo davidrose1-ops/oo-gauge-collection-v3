@@ -279,8 +279,43 @@ $("search").addEventListener("input",render);
 function editItem(id){showForm(models.find(m=>m.id===id));}
 function duplicateItem(id){let m=models.find(x=>x.id===id);let copy={...m,id:"",runningNumber:"",name:"",catalogue:"",price:0,value:0,date:"",boughtFrom:"",notes:"",address:"",photo:null};showForm(copy);$("editId").value="";$("formTitle").textContent="Duplicate model – new item";}
 async function removeItem(id){if(confirm("Delete this model?")){await deleteModel(id);await refresh();toast("Model deleted");}}
-function openPhoto(src){$("fullPhoto").src=src;$("photoViewer").classList.remove("hidden");}
-function closePhoto(){$("photoViewer").classList.add("hidden");$("fullPhoto").src="";}
+
+function openCamera() {
+  $("cameraPhoto").click();
+}
+
+function openGallery() {
+  $("galleryPhoto").click();
+}
+
+async function processPhoto(event) {
+  const file = event.target.files[0];
+
+  if (!file) return;
+
+  if (!file.type.startsWith("image/")) {
+    toast("Please select an image");
+    event.target.value = "";
+    return;
+  }
+
+  try {
+    currentPhoto = await compressImage(file, 1200, 0.8);
+    currentThumbnail = await compressImage(file, 320, 0.65);
+
+    updatePhotoPreview();
+    toast("Photograph added successfully");
+  } catch (error) {
+    toast("Unable to process photograph");
+    console.error(error);
+  }
+
+  event.target.value = "";
+}
+
+$("cameraPhoto").addEventListener("change", processPhoto);
+$("galleryPhoto").addEventListener("change", processPhoto);
+
 function openFilters(){$("sheet").classList.remove("hidden");}
 function closeFilters(){$("sheet").classList.add("hidden");}
 function applyFilters(){filters={category:$("fCategory").value,manufacturer:$("fManufacturer").value,era:$("fEra").value,dcc:$("fDcc").value,boxed:$("fBoxed").value};closeFilters();render();}
