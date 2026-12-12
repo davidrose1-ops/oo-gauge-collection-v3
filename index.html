@@ -1,4 +1,5 @@
 
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
@@ -151,9 +152,18 @@ hr{border:0;border-top:1px solid var(--border);margin:16px 0}
 <button class="danger" onclick="importJSON('replace')">Replace collection</button>
 </div>
 <hr>
-<label>Import Excel-compatible file (.xls XML or CSV)</label>
-<input type="file" id="excelImport" accept=".xls,.xml,.csv,.txt">
-<button style="margin-top:10px" onclick="importExcel()">Import spreadsheet</button>
+<label>Import Excel workbook (.xlsx, .xls, .csv)</label>
+<input type="file" id="excelImport"
+       accept=".xlsx,.xls,.xlsm,.xml,.csv,.txt">
+
+<button style="margin-top:10px" onclick="importExcel()">
+  Import Excel workbook
+</button>
+
+<p class="note">
+  Supports multiple worksheets, including OO Steam Locos
+  and OO Diesel Locos. Existing catalogue entries are retained.
+</p>
 <hr>
 <button class="secondary" onclick="shareJSON()">Share JSON backup</button>
 <button class="secondary" onclick="shareCSV()">Share CSV list</button>
@@ -194,7 +204,7 @@ hr{border:0;border-top:1px solid var(--border);margin:16px 0}
 
 <script>
 "use strict";
-const DB_NAME="OOGaugeCollectionDB", DB_VERSION=1, STORE="models";
+const DB_NAME="OOGaugeCollectionDB", DB_VERSION=1, STORE="models";6
 let db,models=[],currentPhoto=null,filters={};
 const $=id=>document.getElementById(id);
 const categories=["Locomotive","Coach","Wagon","Multiple Unit","Departmental"];
@@ -245,10 +255,459 @@ function download(blob,name){let url=URL.createObjectURL(blob),a=document.create
 function exportCSV(){download(new Blob(["\uFEFF"+csvText(models)],{type:"text/csv;charset=utf-8"}),"oo-gauge-collection.csv");}
 function exportJSON(includePhotos){let data=models.map(m=>{let x={...m};if(!includePhotos)delete x.photo;return x;});download(new Blob([JSON.stringify({app:"OO Gauge Collection",version:1,exported:new Date().toISOString(),models:data},null,2)],{type:"application/json"}),"oo-gauge-backup.json");}
 function xmlEscape(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
-function exportExcel(){let cols=[...fields];let rows=[cols,...models.map(m=>cols.map(k=>m[k]??""))];let xml='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Collection"><Table>'+rows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="String">'+xmlEscape(v)+'</Data></Cell>').join("")+'</Row>').join("")+'</Table></Worksheet></Workbook>';download(new Blob([xml],{type:"application/vnd.ms-excel"}),"oo-gauge-collection.xls");}
+function exportExcel() {
+  if (typeof XLSX === "undefined") {
+    alert("Excel library unavailable. Connect to the internet and reload the app.");
+    return;
+  }
+
+  const columns = [
+    ["Category", "category"],
+    ["Manufacturer", "manufacturer"],
+    ["Catalogue Number", "catalogue"],
+    ["Class / Type", "className"],
+    ["Running Number", "runningNumber"],
+    ["Name", "name"],
+    ["Livery", "livery"],
+    ["UK Era", "era"],
+    ["DCC Status", "dcc"],
+    ["DCC Socket", "socket"],
+    ["DCC Address", "address"],
+    ["Coupling", "coupling"],
+    ["Condition", "condition"],
+    ["Boxed", "boxed"],
+    ["Purchase Price (£)", "price"],
+    ["Estimated Value (£)", "value"],
+    ["Purchase Date", "date"],
+    ["Bought From", "boughtFrom"],
+    ["Storage Location", "storage"],
+    ["Notes", "notes"]
+  ];
+
+  const data = [
+    columns.map(c => c[0]),
+    ...models.map(m =>
+      columns.map(([heading, key]) => m[key] ?? "")
+    )
+  ];
+
+  const workbook = XLSX.utils.book_new();
+
+  const sheet = XLSX.utils.aoa_to_sheet(data);
+
+  sheet["!cols"] = columns.map((c, i) => ({
+    wch: [18, 18, 18, 18, 16, 20, 22, 12, 16, 15,
+          13, 18, 15, 18, 17, 18, 16, 22, 20, 45][i]
+  }));
+
+  sheet["!autofilter"] = {
+    ref: XLSX.utils.encode_range({
+      s: { r: 0, c: 0 },
+      e: { r: models.length, c: columns.length - 1 }
+    })
+  };
+
+  // Format financial columns.
+  for (let r = 1; r <= models.length; r++) {
+    for (let c of [14, 15]) {
+      const cell = XLSX.utils.encode_cell({ r, c });
+      if (sheet[cell]) {
+        sheet[cell].t = "n";
+        sheet[cell].z = '£#,##0.00';
+      }
+    }
+  }
+
+  XLSX.utils.book_append_sheet(
+    workbook,
+    sheet,
+    "Collection"
+  );
+
+  // Create a separate summary worksheet.
+  const locomotives = models.filter(
+    m => m.category === "Locomotive"
+  ).length;
+
+  const rollingStock = models.length - locomotives;
+
+  const totalSpend = models.reduce(
+    (sum, m) => sum + Number(m.price || 0), 0
+  );
+
+  const totalValue = models.reduce(
+    (sum, m) => sum + Number(m.value || 0), 0
+  );
+
+  const summary = [
+    ["OO Gauge Colection V2"],
+    ["Collection Summary"],
+    ["Total Models", models.length],
+    ["Locomotives", locomotives],
+    ["Rolling Stock", rollingStock],
+    ["Total Purchase Spend (£)", totalSpend],
+    ["Estimated Collection Value (£)", totalValue],
+    ["Export Date", new Date().toLocaleDateString("en-GB")]
+  ];
+
+  const summarySheet = XLSX.utils.aoa_to_sheet(summary);
+
+  summarySheet["!cols"] = [
+    { wch: 34 },
+    { wch: 22 }
+  ];
+
+  ["A6", "A7"].forEach(ref => {
+    if (summarySheet[ref]) {
+      summarySheet[ref].t = "n";
+      summarySheet[ref].z = '£#,##0.00';
+    }
+  });
+
+  XLSX.utils.book_append_sheet(
+    workbook,
+    summarySheet,
+    "Summary"
+  );
+
+  XLSX.writeFile(
+    workbook,
+    "OO_Gauge_Colection_V2.xlsx",
+    { compression: true }
+  );
+
+  toast("Excel workbook exported");
+}
+
 async function importJSON(mode){let file=$("jsonImport").files[0];if(!file){toast("Choose a JSON file first");return;}try{let data=JSON.parse(await file.text()),incoming=Array.isArray(data)?data:data.models;if(!Array.isArray(incoming))throw Error("Invalid backup");if(mode==="replace"&&!confirm("Replace the entire collection with this backup?"))return;let existing=mode==="merge"?models:[];let map=new Map(existing.map(m=>[m.id,m]));incoming.forEach(m=>map.set(m.id||crypto.randomUUID(),{...m,id:m.id||crypto.randomUUID()}));if(mode==="replace"){let t=db.transaction(STORE,"readwrite");t.objectStore(STORE).clear();await new Promise((r,j)=>{t.oncomplete=r;t.onerror=()=>j(t.error);});}for(let m of map.values())await saveModel(m);await refresh();toast("JSON import complete");}catch(e){alert("Could not import JSON: "+e.message);}}
 function parseCSV(text){let rows=[],row=[],v="",quoted=false;for(let i=0;i<text.length;i++){let c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){v+='"';i++;}else if(c==='"')quoted=false;else v+=c;}else if(c==='"')quoted=true;else if(c===","){row.push(v);v="";}else if(c==="\n"){row.push(v.replace(/\r$/,""));rows.push(row);row=[];v="";}else v+=c;}if(v||row.length){row.push(v);rows.push(row);}return rows;}
-async function importExcel(){let file=$("excelImport").files[0];if(!file){toast("Choose a spreadsheet first");return;}try{let txt=await file.text(),rows;if(/<Workbook|<ss:Workbook/i.test(txt)){let doc=new DOMParser().parseFromString(txt,"text/xml");rows=[...doc.getElementsByTagNameNS("*","Row")].map(r=>[...r.getElementsByTagNameNS("*","Data")].map(d=>d.textContent));}else rows=parseCSV(txt);if(rows.length<2)throw Error("No data rows found");let headers=rows[0].map(x=>x.trim());let count=0;for(let row of rows.slice(1)){let m={};fields.forEach(k=>{let i=headers.indexOf(k);m[k]=i>=0?(row[i]??""):"";});if(!m.className&&!m.runningNumber)continue;m.id=crypto.randomUUID();m.price=Number(m.price)||0;m.value=Number(m.value)||0;m.photo=null;await saveModel(m);count++;}await refresh();toast(count+" models imported");}catch(e){alert("Spreadsheet import failed: "+e.message);}}
+
+function normaliseHeader(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function findColumn(headers, aliases) {
+  const normalised = headers.map(normaliseHeader);
+
+  for (const alias of aliases) {
+    const index = normalised.indexOf(
+      normaliseHeader(alias)
+    );
+
+    if (index !== -1) return index;
+  }
+
+  return -1;
+}
+
+function excelDate(value) {
+  if (!value) return "";
+
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+
+  if (typeof value === "number") {
+    const date = XLSX.SSF.parse_date_code(value);
+
+    if (date) {
+      return [
+        date.y,
+        String(date.m).padStart(2, "0"),
+        String(date.d).padStart(2, "0")
+      ].join("-");
+    }
+  }
+
+  const parsed = new Date(value);
+
+  return isNaN(parsed.getTime())
+    ? ""
+    : parsed.toISOString().slice(0, 10);
+}
+
+function excelNumber(value) {
+  if (typeof value === "number") return value;
+
+  const number = Number(
+    String(value ?? "")
+      .replace(/[£,$\s]/g, "")
+      .replace(/,/g, "")
+  );
+
+  return Number.isFinite(number) ? number : 0;
+}
+
+function mapExcelRow(headers, row, sheetName) {
+  const get = (...aliases) => {
+    const index = findColumn(headers, aliases);
+    return index < 0 ? "" : row[index] ?? "";
+  };
+
+  const power = String(
+    get("Power Status", "DCC Status", "DCC")
+  ).toLowerCase();
+
+  let dcc = "DC";
+
+  if (power.includes("sound")) {
+    dcc = "DCC Sound";
+  } else if (power.includes("fitted")) {
+    dcc = "DCC Fitted";
+  } else if (power.includes("ready")) {
+    dcc = "DCC Ready";
+  }
+
+  const oldNotes = [
+    get("Designer"),
+    get("Wheel Type"),
+    get("Decoder Type"),
+    get("Decoder MNFTR"),
+    get("Sound Type")
+  ].filter(Boolean);
+
+  const existingNotes = get("Notes");
+
+  if (existingNotes) oldNotes.push(existingNotes);
+
+  const sheetCategory = sheetName.toLowerCase();
+
+  let category = get("Category");
+
+  if (!category) {
+    if (
+      sheetCategory.includes("steam") ||
+      sheetCategory.includes("diesel") ||
+      sheetCategory.includes("loco")
+    ) {
+      category = "Locomotive";
+    } else if (sheetCategory.includes("coach")) {
+      category = "Coach";
+    } else if (sheetCategory.includes("wagon")) {
+      category = "Wagon";
+    } else if (sheetCategory.includes("unit")) {
+      category = "Multiple Unit";
+    } else {
+      category = "Locomotive";
+    }
+  }
+
+  const validCategories = [
+    "Locomotive", "Coach", "Wagon",
+    "Multiple Unit", "Departmental"
+  ];
+
+  if (!validCategories.includes(category)) {
+    category = "Locomotive";
+  }
+
+  const manufacturer = get("Manufacturer") || "Other";
+
+  const validManufacturers = [
+    "Hornby", "Bachmann", "Accurascale", "Dapol",
+    "Heljan", "Rapido", "Cavalex", "Revolution",
+    "Hattons", "Other"
+  ];
+
+  return {
+    id: crypto.randomUUID(),
+
+    category,
+    manufacturer: validManufacturers.includes(manufacturer)
+      ? manufacturer : "Other",
+
+    catalogue: String(
+      get("Catalogue / R-number", "Catalogue Number",
+          "Cat No", "Catalogue")
+    ),
+
+    className: String(
+      get("Class / Type", "Class", "Type")
+    ),
+
+    runningNumber: String(
+      get("Running Number", "No", "Number")
+    ),
+
+    name: String(get("Name")),
+    livery: String(get("Livery")),
+    era: String(get("UK Era", "Era")),
+
+    dcc,
+
+    socket: String(get("DCC Socket", "Socket")),
+
+    address: String(
+      get("DCC Address", "DCC No", "Address")
+    ),
+
+    coupling: String(get("Coupling", "Coupling Type")),
+    condition: String(get("Condition")),
+    boxed: String(get("Boxed", "Boxed Status")),
+
+    price: excelNumber(
+      get("Purchase Price (£)", "Price Paid", "Price")
+    ),
+
+    value: excelNumber(
+      get("Estimated Value (£)", "Estimated Value", "Value")
+    ),
+
+    date: excelDate(
+      get("Purchase Date", "Date Purchased", "Date")
+    ),
+
+    boughtFrom: String(
+      get("Bought From", "Purchased From")
+    ),
+
+    storage: String(
+      get("Storage Location", "Storage")
+    ),
+
+    notes: oldNotes.join(" | "),
+
+    photo: null,
+    thumbnail: null,
+    updated: new Date().toISOString()
+  };
+}
+
+async function importExcel() {
+  const file = $("excelImport").files[0];
+
+  if (!file) {
+    toast("Choose an Excel file first");
+    return;
+  }
+
+  if (typeof XLSX === "undefined") {
+    alert("Excel library unavailable. Connect to the internet and reload.");
+    return;
+  }
+
+  try {
+    const buffer = await file.arrayBuffer();
+
+    const workbook = XLSX.read(buffer, {
+      type: "array",
+      cellDates: true
+    });
+
+    const imported = [];
+
+    for (const sheetName of workbook.SheetNames) {
+      const worksheet = workbook.Sheets[sheetName];
+
+      const rows = XLSX.utils.sheet_to_json(
+        worksheet,
+        {
+          header: 1,
+          defval: "",
+          raw: true
+        }
+      );
+
+      // Find the actual table heading row.
+      // This supports workbooks with titles above their tables.
+      let headerIndex = rows.findIndex(row => {
+        const headers = row.map(normaliseHeader);
+
+        return (
+          headers.includes("class") &&
+          (
+            headers.includes("no") ||
+            headers.includes("number") ||
+            headers.includes("runningnumber")
+          )
+        );
+      });
+
+      if (headerIndex < 0) continue;
+
+      const headers = rows[headerIndex];
+
+      for (const row of rows.slice(headerIndex + 1)) {
+        if (!row.some(value => value !== "" && value != null)) {
+          continue;
+        }
+
+        const model = mapExcelRow(
+          headers,
+          row,
+          sheetName
+        );
+
+        if (!model.className && !model.runningNumber) {
+          continue;
+        }
+
+        imported.push(model);
+      }
+    }
+
+    if (!imported.length) {
+      throw new Error(
+        "No recognisable model tables were found. Check the column headings."
+      );
+    }
+
+    const existingNumbers = new Set(
+      models.map(m =>
+        [
+          m.category,
+          m.runningNumber,
+          m.catalogue
+        ].join("|").toLowerCase()
+      )
+    );
+
+    let added = 0;
+    let skipped = 0;
+
+    for (const model of imported) {
+      const key = [
+        model.category,
+        model.runningNumber,
+        model.catalogue
+      ].join("|").toLowerCase();
+
+      if (
+        model.runningNumber &&
+        existingNumbers.has(key)
+      ) {
+        skipped++;
+        continue;
+      }
+
+      await saveModel(model);
+
+      existingNumbers.add(key);
+      added++;
+    }
+
+    await refresh();
+
+    alert(
+      "Excel import complete!\n\n" +
+      "Imported: " + added +
+      "\nSkipped duplicates: " + skipped +
+      "\nWorksheets checked: " + workbook.SheetNames.length
+    );
+
+    $("excelImport").value = "";
+
+  } catch (error) {
+    console.error(error);
+
+    alert(
+      "Excel import failed:\n" + error.message
+    );
+  }
+}
+
 async function shareBlob(blob,name){let file=new File([blob],name,{type:blob.type});if(navigator.share&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:name});return;}catch(e){if(e.name==="AbortError")return;}}download(blob,name);}
 function shareJSON(){let data={app:"OO Gauge Collection",version:1,models};shareBlob(new Blob([JSON.stringify(data)],{type:"application/json"}),"oo-gauge-backup.json");}
 function shareCSV(){shareBlob(new Blob(["\uFEFF"+csvText(models)],{type:"text/csv;charset=utf-8"}),"oo-gauge-collection.csv");}
