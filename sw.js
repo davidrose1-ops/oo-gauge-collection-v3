@@ -1,7 +1,9 @@
 
 "use strict";
 
-const CACHE_NAME = "oo-gauge-collection-v2";
+const CACHE_NAME = "oo-gauge-colection-v2";
+const XLSX_URL =
+  "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
 
 const APP_FILES = [
   "./",
@@ -13,9 +15,16 @@ const APP_FILES = [
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_FILES))
-      .then(() => self.skipWaiting())
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+
+      await cache.addAll(APP_FILES);
+
+      // Cache the Excel library for offline use.
+      await cache.add(XLSX_URL);
+
+      await self.skipWaiting();
+    })()
   );
 });
 
@@ -38,8 +47,11 @@ self.addEventListener("fetch", event => {
 
   const url = new URL(request.url);
 
-  // Only handle requests belonging to this application.
-  if (url.origin !== self.location.origin) return;
+  const isExcelLibrary = request.url === XLSX_URL;
+
+  if (url.origin !== self.location.origin && !isExcelLibrary) {
+    return;
+  }
 
   event.respondWith(
     caches.match(request).then(cached => {
@@ -49,7 +61,7 @@ self.addEventListener("fetch", event => {
         if (
           response &&
           response.status === 200 &&
-          response.type === "basic"
+          (response.type === "basic" || response.type === "cors")
         ) {
           const copy = response.clone();
 
@@ -64,9 +76,8 @@ self.addEventListener("fetch", event => {
           return caches.match("./index.html");
         }
 
-        return new Response("Offline resource unavailable", {
-          status: 503,
-          headers: { "Content-Type": "text/plain" }
+        return new Response("Resource unavailable offline", {
+          status: 503
         });
       });
     })
