@@ -196,9 +196,45 @@ hr{border:0;border-top:1px solid var(--border);margin:16px 0}
 <div class="sheet-actions"><button onclick="applyFilters()">Apply filters</button><button class="secondary" onclick="resetFilters()">Clear filters</button></div>
 </div>
 </div>
-<div id="photoViewer" class="hidden" onclick="if(event.target===this)closePhoto()">
-<button onclick="closePhoto()">Close ✕</button>
-<img id="fullPhoto" alt="Model photograph">
+
+<div class="full">
+  <label>Model photograph</label>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <button type="button" onclick="openCamera()">
+      📷 Take photo
+    </button>
+
+    <button type="button" class="secondary"
+            onclick="openGallery()">
+      🖼 Choose from gallery
+    </button>
+  </div>
+
+  <input id="cameraPhoto" type="file"
+         accept="image/*"
+         capture="environment"
+         hidden>
+
+  <input id="galleryPhoto" type="file"
+         accept="image/*"
+         hidden>
+
+  <img id="photoPreview"
+       class="hidden"
+       style="width:100%;max-height:220px;
+       object-fit:contain;margin-top:12px;
+       border-radius:8px">
+
+  <button type="button" class="secondary hidden"
+          id="removePhoto" onclick="clearPhoto()">
+    Remove photograph
+  </button>
+
+  <p class="note">
+    Take a new photograph using your rear camera,
+    or choose an existing photograph from your phone.
+  </p>
 </div>
 <div id="message"></div>
 
